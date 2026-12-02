@@ -33,4 +33,7 @@ public interface PagoRepository extends JpaRepository<Pago, Long> {
     // del mismo pago se serialicen y la segunda vea el estado ya VALIDADO.
     @Query(value = "SELECT * FROM pago WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<Pago> findByIdForUpdate(@Param("id") Long id);
+
+    @Query("select p.edicion.id from Pago p where p.id = :pagoId")
+    Optional<Long> findEdicionIdByPagoId(@Param("pagoId") Long pagoId);
 }

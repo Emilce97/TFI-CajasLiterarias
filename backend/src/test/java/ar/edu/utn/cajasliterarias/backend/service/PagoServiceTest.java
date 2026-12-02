@@ -4,9 +4,11 @@ import ar.edu.utn.cajasliterarias.backend.dto.CrearPagoRequest;
 import ar.edu.utn.cajasliterarias.backend.enums.EstadoEdicion;
 import ar.edu.utn.cajasliterarias.backend.enums.EstadoPago;
 import ar.edu.utn.cajasliterarias.backend.enums.EstadoSuscripcion;
+import ar.edu.utn.cajasliterarias.backend.model.Administradora;
 import ar.edu.utn.cajasliterarias.backend.model.Edicion;
 import ar.edu.utn.cajasliterarias.backend.model.Pago;
 import ar.edu.utn.cajasliterarias.backend.model.Suscripcion;
+import ar.edu.utn.cajasliterarias.backend.repository.AdministradoraRepository;
 import ar.edu.utn.cajasliterarias.backend.repository.EdicionRepository;
 import ar.edu.utn.cajasliterarias.backend.repository.PagoRepository;
 import ar.edu.utn.cajasliterarias.backend.repository.SuscripcionRepository;
@@ -19,8 +21,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
-import ar.edu.utn.cajasliterarias.backend.model.Administradora;
-import ar.edu.utn.cajasliterarias.backend.repository.AdministradoraRepository;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -51,6 +51,12 @@ class PagoServiceTest {
 
     private static final String EMAIL_ADMIN = "admin@cajasliterarias.com";
 
+    // "Hoy" para todos los tests: 10/10/2026 a las 12:00 (hora de Argentina).
+    private static final LocalDate HOY = LocalDate.of(2026, 10, 10);
+    // Fecha de corte por defecto: en el futuro, así las reglas de fecha no molestan
+    // a los tests que prueban otra cosa.
+    private static final LocalDate CORTE_FUTURO = HOY.plusDays(5);
+
     private PagoService service;
 
     private final Clock clock = Clock.fixed(
@@ -65,9 +71,14 @@ class PagoServiceTest {
     // helpers
 
     private Edicion edicion(EstadoEdicion estado) {
+        return edicion(estado, CORTE_FUTURO);
+    }
+
+    private Edicion edicion(EstadoEdicion estado, LocalDate fechaCorte) {
         Edicion edicion = new Edicion();
         edicion.setId(1L);
         edicion.setEstado(estado);
+        edicion.setFechaCorte(fechaCorte);
         return edicion;
     }
 
@@ -101,11 +112,24 @@ class PagoServiceTest {
         return admin;
     }
 
+    /** Prepara los repositorios como los recorre validarPago: id de la edición -> edición bloqueada -> pago bloqueado. */
+    private void prepararValidacion(Pago pago) {
+        when(pagoRepository.findEdicionIdByPagoId(5L)).thenReturn(Optional.of(1L));
+        when(edicionRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(pago.getEdicion()));
+        when(pagoRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(pago));
+    }
+
+    /** Prepara los repositorios como los recorre registrarPago hasta la creación del pago. */
+    private void prepararRegistro(Suscripcion suscripcion, Edicion edicion) {
+        when(suscripcionRepository.findById(10L)).thenReturn(Optional.of(suscripcion));
+        when(edicionRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(edicion));
+    }
+
     // registrarPago
+
     @Test
     void registrarPago_valido_guardaPendienteConFechaDelReloj() {
-        when(suscripcionRepository.findById(10L)).thenReturn(Optional.of(suscripcion(EstadoSuscripcion.ACTIVA)));
-        when(edicionRepository.findById(1L)).thenReturn(Optional.of(edicion(EstadoEdicion.ABIERTA)));
+        prepararRegistro(suscripcion(EstadoSuscripcion.ACTIVA), edicion(EstadoEdicion.ABIERTA));
         when(pagoRepository.existsBySuscripcionIdAndEdicionId(10L, 1L)).thenReturn(false);
         when(pagoRepository.saveAndFlush(any(Pago.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -113,7 +137,7 @@ class PagoServiceTest {
 
         assertEquals(EstadoPago.PENDIENTE, resultado.getEstado());
         assertEquals(new BigDecimal("5000.00"), resultado.getMonto());
-        assertEquals(LocalDate.of(2026, 10, 10), resultado.getFechaPago());
+        assertEquals(HOY, resultado.getFechaPago());
         assertNull(resultado.getFechaValidacion());
     }
 
@@ -133,8 +157,7 @@ class PagoServiceTest {
 
     @Test
     void registrarPago_paraEdicionCerrada_lanzaIllegalState() {
-        when(suscripcionRepository.findById(10L)).thenReturn(Optional.of(suscripcion(EstadoSuscripcion.ACTIVA)));
-        when(edicionRepository.findById(1L)).thenReturn(Optional.of(edicion(EstadoEdicion.CERRADA)));
+        prepararRegistro(suscripcion(EstadoSuscripcion.ACTIVA), edicion(EstadoEdicion.CERRADA));
 
         assertThrows(IllegalStateException.class,
                 () -> service.registrarPago(request(new BigDecimal("5000"))));
@@ -144,8 +167,7 @@ class PagoServiceTest {
     @ParameterizedTest
     @EnumSource(value = EstadoSuscripcion.class, names = {"PAUSADA", "BAJA"})
     void registrarPago_paraSuscripcionNoActiva_lanzaIllegalState(EstadoSuscripcion estado) {
-        when(suscripcionRepository.findById(10L)).thenReturn(Optional.of(suscripcion(estado)));
-        when(edicionRepository.findById(1L)).thenReturn(Optional.of(edicion(EstadoEdicion.ABIERTA)));
+        prepararRegistro(suscripcion(estado), edicion(EstadoEdicion.ABIERTA));
 
         assertThrows(IllegalStateException.class,
                 () -> service.registrarPago(request(new BigDecimal("5000"))));
@@ -154,8 +176,7 @@ class PagoServiceTest {
 
     @Test
     void registrarPago_duplicado_lanzaIllegalStateYNoGuarda() {
-        when(suscripcionRepository.findById(10L)).thenReturn(Optional.of(suscripcion(EstadoSuscripcion.ACTIVA)));
-        when(edicionRepository.findById(1L)).thenReturn(Optional.of(edicion(EstadoEdicion.ABIERTA)));
+        prepararRegistro(suscripcion(EstadoSuscripcion.ACTIVA), edicion(EstadoEdicion.ABIERTA));
         when(pagoRepository.existsBySuscripcionIdAndEdicionId(10L, 1L)).thenReturn(true);
 
         IllegalStateException ex = assertThrows(IllegalStateException.class,
@@ -168,8 +189,7 @@ class PagoServiceTest {
     @Test
     void registrarPago_dosSolicitudesSimultaneas_elUniqueDeLaBaseSeTraduceAErrorControlado() {
         // Las dos pasaron el chequeo previo; la base rechaza a la segunda.
-        when(suscripcionRepository.findById(10L)).thenReturn(Optional.of(suscripcion(EstadoSuscripcion.ACTIVA)));
-        when(edicionRepository.findById(1L)).thenReturn(Optional.of(edicion(EstadoEdicion.ABIERTA)));
+        prepararRegistro(suscripcion(EstadoSuscripcion.ACTIVA), edicion(EstadoEdicion.ABIERTA));
         when(pagoRepository.existsBySuscripcionIdAndEdicionId(10L, 1L)).thenReturn(false);
         when(pagoRepository.saveAndFlush(any(Pago.class)))
                 .thenThrow(new DataIntegrityViolationException("Duplicate entry"));
@@ -192,7 +212,7 @@ class PagoServiceTest {
     @Test
     void registrarPago_conEdicionInexistente_lanzaIllegalArgument() {
         when(suscripcionRepository.findById(10L)).thenReturn(Optional.of(suscripcion(EstadoSuscripcion.ACTIVA)));
-        when(edicionRepository.findById(1L)).thenReturn(Optional.empty());
+        when(edicionRepository.findByIdForUpdate(1L)).thenReturn(Optional.empty());
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> service.registrarPago(request(new BigDecimal("5000"))));
@@ -201,11 +221,38 @@ class PagoServiceTest {
         verify(pagoRepository, never()).saveAndFlush(any());
     }
 
+    // registrarPago: frontera de la fecha de corte
+
+    @Test
+    void registrarPago_elDiaAntesDelCorte_seRegistra() {
+        prepararRegistro(suscripcion(EstadoSuscripcion.ACTIVA),
+                edicion(EstadoEdicion.ABIERTA, HOY.plusDays(1)));
+        when(pagoRepository.existsBySuscripcionIdAndEdicionId(10L, 1L)).thenReturn(false);
+        when(pagoRepository.saveAndFlush(any(Pago.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Pago resultado = service.registrarPago(request(new BigDecimal("5000")));
+
+        assertEquals(EstadoPago.PENDIENTE, resultado.getEstado());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2026-10-10", "2026-10-05"}) // el mismo día del corte y un día ya pasado
+    void registrarPago_desdeLaFechaDeCorte_lanzaIllegalStateYNoGuarda(String fechaCorte) {
+        prepararRegistro(suscripcion(EstadoSuscripcion.ACTIVA),
+                edicion(EstadoEdicion.ABIERTA, LocalDate.parse(fechaCorte)));
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> service.registrarPago(request(new BigDecimal("5000"))));
+
+        assertTrue(ex.getMessage().contains("fecha de corte"));
+        verify(pagoRepository, never()).saveAndFlush(any());
+    }
+
     // validarPago
+
     @Test
     void validarPago_pendiente_quedaValidadoConFechaHoraYAdministradora() {
-        Pago pendiente = pago(EstadoPago.PENDIENTE, edicion(EstadoEdicion.ABIERTA));
-        when(pagoRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(pendiente));
+        prepararValidacion(pago(EstadoPago.PENDIENTE, edicion(EstadoEdicion.ABIERTA)));
         when(administradoraRepository.findByEmail(EMAIL_ADMIN)).thenReturn(Optional.of(admin()));
         when(pagoRepository.save(any(Pago.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -221,7 +268,7 @@ class PagoServiceTest {
         LocalDateTime primeraValidacion = LocalDateTime.of(2026, 10, 1, 9, 30);
         Pago yaValidado = pago(EstadoPago.VALIDADO, edicion(EstadoEdicion.ABIERTA));
         yaValidado.setFechaValidacion(primeraValidacion);
-        when(pagoRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(yaValidado));
+        prepararValidacion(yaValidado);
 
         assertThrows(IllegalStateException.class, () -> service.validarPago(5L, EMAIL_ADMIN));
 
@@ -233,7 +280,7 @@ class PagoServiceTest {
     @Test
     void validarPago_deEdicionCerrada_lanzaIllegalState() {
         Pago pendiente = pago(EstadoPago.PENDIENTE, edicion(EstadoEdicion.CERRADA));
-        when(pagoRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(pendiente));
+        prepararValidacion(pendiente);
 
         assertThrows(IllegalStateException.class, () -> service.validarPago(5L, EMAIL_ADMIN));
         assertEquals(EstadoPago.PENDIENTE, pendiente.getEstado());
@@ -242,15 +289,16 @@ class PagoServiceTest {
 
     @Test
     void validarPago_inexistente_lanzaIllegalArgument() {
-        when(pagoRepository.findByIdForUpdate(99L)).thenReturn(Optional.empty());
+        when(pagoRepository.findEdicionIdByPagoId(99L)).thenReturn(Optional.empty());
 
         assertThrows(IllegalArgumentException.class, () -> service.validarPago(99L, EMAIL_ADMIN));
+        verify(pagoRepository, never()).save(any());
     }
 
     @Test
     void validarPago_conAdministradoraInexistente_lanzaIllegalStateYNoGuarda() {
         Pago pendiente = pago(EstadoPago.PENDIENTE, edicion(EstadoEdicion.ABIERTA));
-        when(pagoRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(pendiente));
+        prepararValidacion(pendiente);
         when(administradoraRepository.findByEmail(EMAIL_ADMIN)).thenReturn(Optional.empty());
 
         assertThrows(IllegalStateException.class, () -> service.validarPago(5L, EMAIL_ADMIN));
@@ -258,7 +306,36 @@ class PagoServiceTest {
         verify(pagoRepository, never()).save(any());
     }
 
-    // listarPendientes
+    // validarPago: frontera de la fecha de corte
+
+    @Test
+    void validarPago_elDiaAntesDelCorte_seValida() {
+        prepararValidacion(pago(EstadoPago.PENDIENTE, edicion(EstadoEdicion.ABIERTA, HOY.plusDays(1))));
+        when(administradoraRepository.findByEmail(EMAIL_ADMIN)).thenReturn(Optional.of(admin()));
+        when(pagoRepository.save(any(Pago.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Pago resultado = service.validarPago(5L, EMAIL_ADMIN);
+
+        assertEquals(EstadoPago.VALIDADO, resultado.getEstado());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2026-10-10", "2026-10-05"}) // el mismo día del corte y un día ya pasado
+    void validarPago_desdeLaFechaDeCorte_lanzaIllegalStateYQuedaPendiente(String fechaCorte) {
+        Pago pendiente = pago(EstadoPago.PENDIENTE,
+                edicion(EstadoEdicion.ABIERTA, LocalDate.parse(fechaCorte)));
+        prepararValidacion(pendiente);
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> service.validarPago(5L, EMAIL_ADMIN));
+
+        assertTrue(ex.getMessage().contains("fecha de corte"));
+        assertEquals(EstadoPago.PENDIENTE, pendiente.getEstado());
+        assertNull(pendiente.getFechaValidacion());
+        verify(pagoRepository, never()).save(any());
+    }
+
+    // listados
 
     @Test
     void listarPendientes_devuelveSoloLosPendientes() {
