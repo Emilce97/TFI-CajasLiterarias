@@ -9,11 +9,11 @@
 
 ## Entrega final
 
-| Recurso | Enlace                                                                                                                 |
-| :--- |:-----------------------------------------------------------------------------------------------------------------------|
-| Sitio desplegado | https://tfi-cajasliterarias-web.onrender.com                                                                           |
-| Video explicativo | https://www.youtube.com/watch?v=uf_rG9bi2Qk                                                                            |
-| Informe final | [docs/Informe_final.pdf](./docs/Informe_final.pdf) |                                           |
+| Recurso | Enlace                                                                                                                |
+| :--- |:----------------------------------------------------------------------------------------------------------------------|
+| Sitio desplegado | https://tfi-cajasliterarias-web.onrender.com                                                                          |
+| Video explicativo | https://www.youtube.com/watch?v=uf_rG9bi2Qk                                                                           |
+| Informe final | [docs/Informe_final.pdf](./docs/Informe_final.pdf) |
 
 > El backend está en el plan gratuito de Render: la primera visita puede tardar cerca de un minuto en responder.
 
@@ -29,6 +29,7 @@
 - [Alcance del MVP](#alcance-del-mvp) 
 - [Cómo ejecutarlo en local](#como-ejecutarlo-en-local)
 - [Despliegue](#despliegue)
+- [Reglas de la fecha de corte](#reglas-de-la-fecha-de-corte)
 - [Limitaciones conocidas](#limitaciones-conocidas)
 - [Plan de trabajo](#plan-de-trabajo)  
 - [Integrantes](#integrantes)  
@@ -174,6 +175,26 @@ Todo lo listado en **Incluido en el MVP** está implementado y desplegado. Lo de
 
 ---
 
+<a id="reglas-de-la-fecha-de-corte"></a>
+## Reglas de la fecha de corte
+
+Cada edición tiene una **fecha de corte** (día D). Esa fecha es la frontera: lo que pasa antes
+entra en la edición; desde ese día, la edición queda congelada para cerrarse.
+
+| Operación | Antes del día D | Desde el día D (edición ABIERTA) | Edición CERRADA |
+| :--- | :--- | :--- | :--- |
+| Registrar un pago | Sí | No (409) | No (409) |
+| Validar un pago | Sí | No (409) | No (409) |
+| Ejecutar el corte (cerrar la edición) | No (409) | Sí, una sola vez | No (409, ya cerrada) |
+| Alta de suscripción | Sí | No: cerradas hasta la próxima edición | No: cerradas hasta la próxima edición |
+| Cambio de temática, baja, pausa o reanudación | Rige para esta edición | Queda pendiente y rige para la siguiente | Queda pendiente y rige para la siguiente |
+
+- **El día D cuenta como "desde"**: el último día para pagar y validar es el anterior a la fecha de corte.
+- **Concurrencia**: el corte, el registro y la validación de pagos bloquean la misma fila de la edición
+  (`SELECT … FOR UPDATE`), así que nunca se pisan: si coinciden, una espera a que termine la otra.
+  La validación bloquea primero la edición y después el pago, en el mismo orden que el corte.
+- Las fechas se calculan con la zona horaria `America/Argentina/Buenos_Aires`.
+
 <a id="limitaciones-conocidas"></a>
 ## Limitaciones conocidas
 
@@ -181,9 +202,9 @@ Todo lo listado en **Incluido en el MVP** está implementado y desplegado. Lo de
 - **Catálogo:** la administradora puede dar de alta libros y proveedores, pero no editarlos ni borrarlos. Borrar un libro ya usado en una edición rompería el historial (la base lo impide por las claves foráneas). La mejora futura sería *desactivar* libros en lugar de borrarlos.
 - **Categorías:** son 4 fijas por regla de negocio y se cargan por script. No tienen pantalla de alta.
 - **Precio único por edición:** las 4 temáticas de una edición tienen el mismo precio.
-- **Una sola edición abierta a la vez.**
-- **Corte manual:** el cierre de la edición lo dispara la administradora desde el panel ("Cerrar edición"); no corre solo el día 21. La fecha de corte de la edición se usa para decidir si un cambio de temática, una baja, una pausa o una reanudación rige para la edición actual o para la siguiente, pero no ejecuta el cierre por sí sola. Tampoco se abre sola la edición siguiente: la administradora la crea a mano una vez cerrada la anterior. Automatizar el cierre (por ejemplo, con una tarea programada) queda como mejora futura.
-- **Pagos:** la conciliación es manual (transferencia y validación de la administradora). No hay pasarela de pago.
+- **Una sola edición abierta a la vez:** lo controla el backend al crear una edición, pero la base no lo garantiza con una restricción. Dos creaciones exactamente simultáneas podrían, en teoría, dejar dos abiertas. En la práctica la crea una sola administradora, a mano.
+- **Corte manual:** el cierre de la edición lo dispara la administradora desde el panel ("Cerrar edición"); no corre solo el día 21. La fecha de corte de la edición no ejecuta el cierre por sí sola: marca desde cuándo se puede cerrar (antes de esa fecha el cierre se rechaza) y decide si un cambio de temática, una baja, una pausa o una reanudación rige para la edición actual o para la siguiente. Tampoco se abre sola la edición siguiente: la administradora la crea a mano una vez cerrada la anterior. Automatizar el cierre (por ejemplo, con una tarea programada) queda como mejora futura.
+- **Pagos:** la conciliación es manual (transferencia y validación de la administradora). No hay pasarela de pago. El monto lo informa el suscriptor y el sistema no lo compara con el precio de la edición: al validar, la administradora certifica que la transferencia corresponde.
 - **Envíos:** el sistema llega hasta el remito. El tracking se carga a mano, sin integración con el correo.
 - **Notificaciones:** no hay avisos por email. El suscriptor consulta todo en su panel.
 
@@ -242,7 +263,7 @@ Identificación del problema, definición del stack tecnológico, refinamiento d
 | **4 (19/10–25/10) ✅** | Refinamiento de interfaces y componentes reutilizables en frontend. |
 | **5 (26/10–01/11) ✅** | Pruebas integrales y verificación de no repetición de títulos |
 | **6 (02/11–08/11) ✅** | Despliegue en PaaS (Frontend y Backend/MySQL en la nube) + corrección de bugs. |
-|  **7 (09/11–14/11)**  | Revisión general del proyecto y del informe final, grabación del video explicativo y entrega. |
+| **7 (09/11–14/11) ✅**  | Revisión general del proyecto y del informe final, grabación del video explicativo y entrega. |
 
 > **Nota:** La documentación y el informe final se irán actualizando de manera incremental a medida que se completen los módulos, reservando la última semana exclusivamente para su consolidación, revisión general y grabación del video.  
 
