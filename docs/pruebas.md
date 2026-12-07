@@ -6,11 +6,11 @@ El sistema se validó en tres niveles: **tests automáticos** (corren en cada ca
 
 ## 1. Tests automáticos
 
-**334 tests en verde** (`./gradlew test` desde `backend/`), de tres tipos:
+**340 tests en verde** (`./gradlew test` desde `backend/`), de tres tipos:
 
 | Tipo | Qué verifican | Herramientas |
 | :--- | :--- | :--- |
-| **Lógica de negocio** | Reglas de cada servicio por separado: validaciones al crear una edición (4 curadurías, precio único, fechas, una sola edición abierta), registro y validación de pagos, corte (exclusiones por pago, cupo y curaduría; prioridad por fecha de validación), despacho paso a paso, remito, catálogo. | JUnit 5 + Mockito |
+| **Lógica de negocio** | Reglas de cada servicio por separado: validaciones al crear una edición (4 curadurías, precio único, fechas, una sola edición abierta), registro y validación de pagos (incluida la frontera de la fecha de corte), corte (exclusiones por pago, cupo y curaduría; prioridad por fecha de validación), despacho paso a paso, remito, catálogo. | JUnit 5 + Mockito |
 | **Seguridad y respuestas HTTP** | Que cada ruta responda con el código correcto (201, 400, 409) y el mensaje del error, y que esté protegida según el rol: **403** para un suscriptor en rutas de administración y **401** sin sesión. | `@WebMvcTest` + Spring Security Test |
 | **Integración con la base real** | Flujos completos contra MySQL/MariaDB local, con los servicios reales. Cada test se revierte al terminar (`@Transactional`), así que no deja datos. | `@SpringBootTest` |
 
@@ -23,6 +23,21 @@ Tests de integración destacados:
 | `EstadoSuscripcionYCorteIntegrationTest` / `CambioCategoriaYCorteIntegrationTest` | Pausas, bajas y cambios de temática pedidos antes y desde el día del corte: cuáles afectan la edición que se cierra y cuáles rigen desde la siguiente. |
 | `AvisoCorteIntegrationTest` | El aviso antes del corte detecta a quien recibiría un libro que ya tiene, ignora libros nuevos y no se pide sobre una edición cerrada. |
 | `PagoUniqueIntegrationTest` | La base rechaza un segundo pago de la misma suscripción para la misma edición. |
+
+### Frontera de la fecha de corte
+
+Los tests de `PagoServiceTest` usan un reloj fijo (10/10/2026, 12:00, hora de Argentina), así que las fechas
+son siempre las mismas y el resultado no depende del día en que se corran. Se prueban los tres lados de la frontera:
+
+| Fecha de corte de la edición | Registrar pago | Validar pago |
+| :--- | :--- | :--- |
+| Mañana (hoy es el último día) | Se registra | Se valida |
+| Hoy (día del corte) | Rechazado (409) | Rechazado (409), el pago sigue pendiente |
+| Ya pasó | Rechazado (409) | Rechazado (409), el pago sigue pendiente |
+
+El bloqueo de la edición entre la validación y el corte (`SELECT … FOR UPDATE`) no tiene un test automático:
+reproducir dos transacciones simultáneas de forma confiable requiere hilos y tiempos controlados. Se garantiza por diseño:
+las dos operaciones bloquean la misma fila y en el mismo orden (primero la edición, después el pago).
 
 El frontend se verifica con `npx tsc --noEmit` y `npm run build` (desde `frontend/`), que compilan sin errores.
 
