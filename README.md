@@ -9,11 +9,11 @@
 
 ## Entrega final
 
-| Recurso | Enlace                                                                                                                 |
-| :--- |:-----------------------------------------------------------------------------------------------------------------------|
-| Sitio desplegado | https://tfi-cajasliterarias-web.onrender.com                                                                           |
-| Video explicativo | https://www.youtube.com/watch?v=uf_rG9bi2Qk                                                                            |
-| Informe final | [docs/Informe_final.pdf](./docs/Informe_final.pdf) |                                          |
+| Recurso | Enlace                                                                                                                |
+| :--- |:----------------------------------------------------------------------------------------------------------------------|
+| Sitio desplegado | https://tfi-cajasliterarias-web.onrender.com                                                                          |
+| Video explicativo | https://www.youtube.com/watch?v=uf_rG9bi2Qk                                                                           |
+| Informe final | [docs/Informe_final.pdf](./docs/Informe_final.pdf) |
 
 > El backend está en el plan gratuito de Render: la primera visita puede tardar cerca de un minuto en responder.
 
@@ -202,8 +202,8 @@ entra en la edición; desde ese día, la edición queda congelada para cerrarse.
 - **Catálogo:** la administradora puede dar de alta libros y proveedores, pero no editarlos ni borrarlos. Borrar un libro ya usado en una edición rompería el historial (la base lo impide por las claves foráneas). La mejora futura sería *desactivar* libros en lugar de borrarlos.
 - **Categorías:** son 4 fijas por regla de negocio y se cargan por script. No tienen pantalla de alta.
 - **Precio único por edición:** las 4 temáticas de una edición tienen el mismo precio.
-- **Una sola edición abierta a la vez.** lo controla el backend al crear una edición, pero la base no lo garantiza con una restricción. Dos creaciones exactamente simultáneas podrían, en teoría, dejar dos abiertas. En la práctica la crea una sola administradora, a mano.
-- **Corte manual:** La fecha de corte de la edición no ejecuta el cierre por sí sola: marca desde cuándo se puede cerrar (antes de esa fecha el cierre se rechaza) y decide si un cambio de temática, una baja, una pausa o una reanudación rige para la edición actual o para la siguiente.
+- **Una sola edición abierta a la vez:** lo controla el backend al crear una edición, pero la base no lo garantiza con una restricción. Dos creaciones exactamente simultáneas podrían, en teoría, dejar dos abiertas. En la práctica la crea una sola administradora, a mano.
+- **Corte manual:** el cierre de la edición lo dispara la administradora desde el panel ("Cerrar edición"); no corre solo el día 21. La fecha de corte de la edición no ejecuta el cierre por sí sola: marca desde cuándo se puede cerrar (antes de esa fecha el cierre se rechaza) y decide si un cambio de temática, una baja, una pausa o una reanudación rige para la edición actual o para la siguiente. Tampoco se abre sola la edición siguiente: la administradora la crea a mano una vez cerrada la anterior. Automatizar el cierre (por ejemplo, con una tarea programada) queda como mejora futura.
 - **Pagos:** la conciliación es manual (transferencia y validación de la administradora). No hay pasarela de pago. El monto lo informa el suscriptor y el sistema no lo compara con el precio de la edición: al validar, la administradora certifica que la transferencia corresponde.
 - **Envíos:** el sistema llega hasta el remito. El tracking se carga a mano, sin integración con el correo.
 - **Notificaciones:** no hay avisos por email. El suscriptor consulta todo en su panel.
